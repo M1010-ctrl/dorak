@@ -5,81 +5,202 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>دورك</title>
 <style>
-body{margin:0;background:#eef2f5;color:#14232e;font:18px/1.7 system-ui,sans-serif;text-align:center}
-main{max-width:420px;margin:auto;padding:20px}
-.num{font-size:5rem;font-weight:800}
-input,button{box-sizing:border-box;width:100%;font:inherit;padding:14px;margin-top:10px;border-radius:10px;border:1px solid #9ab}
-button{background:#1d5f8a;color:#fff;border:0}
+:root{--bg:#eef2f5;--fg:#14232e;--card:#fff;--ac:#1d5f8a;--on:#fff;--line:#c5d0d8}
+:root[data-theme=dark]{--bg:#0f181f;--fg:#e8eef2;--card:#1a2731;--ac:#7cc0ea;--on:#0f181f;--line:#34495a;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.7 system-ui,sans-serif;text-align:center}
+main{max-width:440px;margin:auto;padding:20px}
+h1{margin:4px 0}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-top:14px}
+.num{font-size:4.5rem;font-weight:800;line-height:1.2}
+input,select,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;margin-top:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{background:var(--ac);color:var(--on);border:0;cursor:pointer}
+button:disabled{opacity:.5}
+.small{width:auto;padding:6px 14px;font-size:.9rem}
+label{display:block;text-align:right;margin-top:8px}
+li{list-style:none;border-top:1px solid var(--line);padding:10px 0;text-align:right;overflow-wrap:anywhere}
+ul{padding:0;margin:0}
+li.serving{font-weight:800;color:var(--ac)}
+li.done{opacity:.5}
+a{color:var(--ac)}
 </style>
 </head>
 <body>
 <main>
+<button id="theme" class="small"></button>
 <h1 id="name">دورك</h1>
 <p id="msg"></p>
-<div>الرقم الحالي</div>
-<div class="num" id="now">–</div>
+<div class="card"><div>الرقم الحالي</div><div class="num" id="now">–</div></div>
+
 <section id="customer" hidden>
-  <p id="mine"></p>
-  <button id="take">خذ رقم</button>
+  <form id="book" class="card">
+    <input id="cname" placeholder="اسمك" maxlength="40" required>
+    <input id="phone" type="tel" placeholder="رقم الجوال 05XXXXXXXX" required>
+    <label for="slot">اختر وقت الحجز</label>
+    <select id="slot" required></select>
+    <button id="go">احجز</button>
+    <small>اسمك ورقمك للحجز فقط.</small>
+  </form>
+  <div id="mine" class="card" hidden>
+    <p id="info"></p>
+    <button id="cancel">إلغاء حجزي</button>
+  </div>
 </section>
-<form id="login" hidden>
+
+<form id="login" class="card" hidden>
   <input id="email" type="email" placeholder="الإيميل" required>
   <input id="pass" type="password" placeholder="كلمة المرور" required>
   <button>دخول الحلاق</button>
 </form>
+
 <section id="barber" hidden>
-  <p id="wait"></p>
-  <button id="next">التالي</button>
-  <button id="reset">يوم جديد</button>
+  <div class="card">
+    <button id="next">التالي</button>
+    <input id="search" placeholder="ابحث باسم أو رقم">
+    <p id="count"></p>
+    <ul id="list"></ul>
+  </div>
+  <form id="settings" class="card">
+    <h3>الإعدادات</h3>
+    <label for="max">أقصى عدد زباين باليوم</label><input id="max" type="number" min="1" max="500" required>
+    <label for="open">بداية الدوام</label><input id="open" type="time" required>
+    <label for="close">نهاية الدوام</label><input id="close" type="time" required>
+    <label for="len">مدة كل زبون (دقيقة)</label><input id="len" type="number" min="5" max="120" required>
+    <button>حفظ الإعدادات</button>
+  </form>
+  <button id="logout" class="small">تسجيل خروج</button>
 </section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+};
+
+// نهاري / ليلي
+function theme(t) {
+  document.documentElement.dataset.theme = t;
+  $("theme").textContent = t === "dark" ? "☀️ نهاري" : "🌙 ليلي";
+}
+theme(store.get("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("theme").onclick = () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  store.set("theme", t); theme(t);
+};
+
 const sb = supabase.createClient("https://cozsvdoueswdgqlggjei.supabase.co", "sb_publishable_mHIxhz0V__x3Dwn4qYQF9g_fiy5v43_");
 const q = new URLSearchParams(location.search);
 const slug = q.get("s") || "qusoor", isBarber = q.has("barber");
-const $ = id => document.getElementById(id);
-let ticket = null;
-try { ticket = JSON.parse(localStorage.getItem("t-" + slug)); } catch (e) {}
+let token = store.get("b-" + slug), slotsKey = "", filled = false, list = [];
+
+const clock = s => new Date(s).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "numeric", minute: "2-digit" });
+const digits = s => s.replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\s/g, "");
+const errors = { bad_name: "اكتب اسمك.", bad_phone: "رقم الجوال لازم يبدأ بـ 05 ويكون 10 أرقام.",
+  full: "اكتمل العدد اليوم.", dup: "عندك حجز بهذا الرقم.", taken: "الوقت انحجز، اختر غيره.",
+  inactive: "الخدمة متوقفة.", bad_settings: "تأكد من الإعدادات." };
+
+async function call(fn, args) {
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) { alert(errors[error.message] || "ما تمت العملية."); return { ok: false }; }
+  return { ok: true, data };
+}
 
 async function refresh() {
-  const { data, error } = await sb.rpc("get_queue", { p_slug: slug });
-  if (error || !data) { $("msg").textContent = "ما قدرنا نلقى الصالون."; return; }
+  const { data: page, error } = await sb.rpc("get_page", { p_slug: slug });
+  if (error || !page) { $("msg").textContent = "ما قدرنا نلقى الصالون."; return; }
+  $("name").textContent = page.name;
+  $("now").textContent = page.serving || "–";
+  $("msg").textContent = !page.active ? "الخدمة متوقفة حالياً." : page.full && !isBarber ? "اكتمل العدد اليوم." : "";
+  if (isBarber) return barber();
+  $("customer").hidden = !page.active;
+
+  let mine = null;
+  if (token) {
+    const r = await sb.rpc("my_booking", { p_token: token });
+    if (!r.error) {
+      mine = r.data;
+      if (!mine || mine.status === "cancelled" || mine.status === "done") {
+        token = null; store.set("b-" + slug, null); mine = null;
+      }
+    }
+  }
+  $("book").hidden = !!token;
+  $("mine").hidden = !mine;
+  if (mine) {
+    $("info").textContent = "رقمك " + mine.no + " • الساعة " + clock(mine.at) + " • " +
+      (mine.status === "serving" ? "دورك الحين" : "قدامك " + mine.ahead);
+    $("cancel").hidden = mine.status !== "waiting";
+  }
+  const key = page.slots.join();
+  if (key !== slotsKey) {
+    slotsKey = key;
+    const old = $("slot").value;
+    $("slot").replaceChildren(new Option(page.slots.length ? "اختر الوقت" : "ما فيه أوقات متاحة", ""),
+      ...page.slots.map(s => new Option(clock(s), s)));
+    if (page.slots.includes(old)) $("slot").value = old;
+  }
+  $("go").disabled = page.full || !page.slots.length;
+}
+
+async function barber() {
   const { data: auth } = await sb.auth.getSession();
-  $("name").textContent = data.name;
-  $("now").textContent = data.now;
-  $("msg").textContent = data.active ? "" : "الخدمة متوقفة حالياً.";
-  $("customer").hidden = isBarber || !data.active;
-  $("login").hidden = !isBarber || !!auth.session;
-  $("barber").hidden = !isBarber || !auth.session || !data.active;
-  $("wait").textContent = "المنتظرين: " + (data.last - data.now);
-  const valid = ticket && ticket.day === data.day && ticket.n >= data.now;
-  $("take").disabled = valid;
-  $("mine").textContent = !valid ? "" : ticket.n === data.now
-    ? "رقمك " + ticket.n + "، دورك الحين"
-    : "رقمك " + ticket.n + "، قدامك " + (ticket.n - data.now - 1);
+  $("login").hidden = !!auth.session;
+  if (!auth.session) { $("barber").hidden = true; return; }
+  const { data, error } = await sb.rpc("barber_view", { p_slug: slug });
+  $("barber").hidden = false;
+  if (error) { $("msg").textContent = "هذا الحساب ما له صلاحية على الصالون."; return; }
+  list = data.list;
+  if (!filled) {
+    filled = true;
+    $("max").value = data.max; $("open").value = data.open; $("close").value = data.close; $("len").value = data.slot;
+  }
+  drawList();
 }
 
-async function call(fn) {
-  const { data, error } = await sb.rpc(fn, { p_slug: slug });
-  if (error) alert("ما تمت العملية.");
-  return data;
+function drawList() {
+  const term = digits($("search").value);
+  const names = { waiting: "ينتظر", serving: "عند الحلاق", done: "خلص" };
+  $("count").textContent = "حجوزات اليوم: " + list.length;
+  $("list").replaceChildren(...list.filter(b => (digits(b.name) + b.phone).includes(term)).map(b => {
+    const li = document.createElement("li");
+    li.className = b.status;
+    li.append(b.no + ". " + b.name + " • " + clock(b.at) + " • " + names[b.status], document.createElement("br"));
+    const a = document.createElement("a");
+    a.href = "tel:" + b.phone; a.textContent = b.phone;
+    li.append(a);
+    if (b.status === "waiting") {
+      const x = document.createElement("button");
+      x.className = "small"; x.textContent = "إلغاء"; x.style.marginInlineStart = "12px";
+      x.onclick = async () => { if (confirm("إلغاء حجز " + b.name + "؟")) { await call("barber_cancel", { p_slug: slug, p_id: b.id }); refresh(); } };
+      li.append(x);
+    }
+    return li;
+  }));
 }
 
-$("take").onclick = async () => {
-  $("take").disabled = true;
-  const t = await call("take_ticket");
-  if (t) { ticket = t; try { localStorage.setItem("t-" + slug, JSON.stringify(t)); } catch (e) {} }
+$("search").oninput = drawList;
+$("book").onsubmit = async e => {
+  e.preventDefault();
+  $("go").disabled = true;
+  const r = await call("book", { p_slug: slug, p_name: $("cname").value, p_phone: digits($("phone").value), p_slot: $("slot").value });
+  if (r.ok) { token = r.data; store.set("b-" + slug, token); }
   refresh();
 };
-$("next").onclick = async () => { await call("next_turn"); refresh(); };
-$("reset").onclick = async () => { if (confirm("تصفير الدور؟")) { await call("new_day"); refresh(); } };
+$("cancel").onclick = async () => { if (confirm("تلغي حجزك؟")) { await call("cancel_mine", { p_token: token }); refresh(); } };
+$("next").onclick = async () => { $("next").disabled = true; await call("barber_next", { p_slug: slug }); await refresh(); $("next").disabled = false; };
+$("settings").onsubmit = async e => {
+  e.preventDefault();
+  const r = await call("barber_settings", { p_slug: slug, p_max: +$("max").value, p_open: $("open").value, p_close: $("close").value, p_slot: +$("len").value });
+  if (r.ok) { alert("انحفظت ✅"); refresh(); }
+};
 $("login").onsubmit = async e => {
   e.preventDefault();
   const { error } = await sb.auth.signInWithPassword({ email: $("email").value, password: $("pass").value });
   if (error) alert("بيانات الدخول غلط.");
   refresh();
 };
+$("logout").onclick = async () => { await sb.auth.signOut(); filled = false; list = []; drawList(); refresh(); };
 refresh();
 setInterval(refresh, 5000);
 </script>
