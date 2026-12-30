@@ -130,7 +130,6 @@ async function refresh() {
   if (mine) {
     $("info").textContent = "رقمك " + mine.no + " • الساعة " + clock(mine.at) + " • " +
       (mine.status === "serving" ? "دورك الحين" : "قدامك " + mine.ahead);
-    $("cancel").hidden = mine.status !== "waiting";
   }
   const key = page.slots.join();
   if (key !== slotsKey) {
