@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دورك</title>
+<style>
+body{margin:0;background:#eef2f5;color:#14232e;font:18px/1.7 system-ui,sans-serif;text-align:center}
+main{max-width:420px;margin:auto;padding:20px}
+.num{font-size:5rem;font-weight:800}
+input,button{box-sizing:border-box;width:100%;font:inherit;padding:14px;margin-top:10px;border-radius:10px;border:1px solid #9ab}
+button{background:#1d5f8a;color:#fff;border:0}
+</style>
+</head>
+<body>
+<main>
+<h1 id="name">دورك</h1>
+<p id="msg"></p>
+<div>الرقم الحالي</div>
+<div class="num" id="now">–</div>
+<section id="customer" hidden>
+  <p id="mine"></p>
+  <button id="take">خذ رقم</button>
+</section>
+<form id="login" hidden>
+  <input id="email" type="email" placeholder="الإيميل" required>
+  <input id="pass" type="password" placeholder="كلمة المرور" required>
+  <button>دخول الحلاق</button>
+</form>
+<section id="barber" hidden>
+  <p id="wait"></p>
+  <button id="next">التالي</button>
+  <button id="reset">يوم جديد</button>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb = supabase.createClient("https://cozsvdoueswdgqlggjei.supabase.co", "sb_publishable_mHIxhz0V__x3Dwn4qYQF9g_fiy5v43_");
+const q = new URLSearchParams(location.search);
+const slug = q.get("s") || "qusoor", isBarber = q.has("barber");
+const $ = id => document.getElementById(id);
+let ticket = null;
+try { ticket = JSON.parse(localStorage.getItem("t-" + slug)); } catch (e) {}
+
+async function refresh() {
+  const { data, error } = await sb.rpc("get_queue", { p_slug: slug });
+  if (error || !data) { $("msg").textContent = "ما قدرنا نلقى الصالون."; return; }
+  const { data: auth } = await sb.auth.getSession();
+  $("name").textContent = data.name;
+  $("now").textContent = data.now;
+  $("msg").textContent = data.active ? "" : "الخدمة متوقفة حالياً.";
+  $("customer").hidden = isBarber || !data.active;
+  $("login").hidden = !isBarber || !!auth.session;
+  $("barber").hidden = !isBarber || !auth.session || !data.active;
+  $("wait").textContent = "المنتظرين: " + (data.last - data.now);
+  const valid = ticket && ticket.day === data.day && ticket.n >= data.now;
+  $("take").disabled = valid;
+  $("mine").textContent = !valid ? "" : ticket.n === data.now
+    ? "رقمك " + ticket.n + "، دورك الحين"
+    : "رقمك " + ticket.n + "، قدامك " + (ticket.n - data.now - 1);
+}
+
+async function call(fn) {
+  const { data, error } = await sb.rpc(fn, { p_slug: slug });
+  if (error) alert("ما تمت العملية.");
+  return data;
+}
+
+$("take").onclick = async () => {
+  $("take").disabled = true;
+  const t = await call("take_ticket");
+  if (t) { ticket = t; try { localStorage.setItem("t-" + slug, JSON.stringify(t)); } catch (e) {} }
+  refresh();
+};
+$("next").onclick = async () => { await call("next_turn"); refresh(); };
+$("reset").onclick = async () => { if (confirm("تصفير الدور؟")) { await call("new_day"); refresh(); } };
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value, password: $("pass").value });
+  if (error) alert("بيانات الدخول غلط.");
+  refresh();
+};
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
